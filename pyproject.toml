@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dazzling-shadow-server-deck"
+version = "1.0.0"
+description = "原生桌面 Minecraft 服务端管理器，支持多实例、插件网页面板内嵌与手机/机器人远程控制"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.6.0",
+    "aiohttp>=3.9.0",
+    "PyYAML>=6.0",
+    "psutil>=5.9",
+]
+
+[project.scripts]
+dssd = "app.main:main"
+
+[tool.setuptools]
+packages = ["app", "app.core", "app.remote", "app.ui"]
+
+[tool.setuptools.package-data]
+app = ["assets/*.html"]
