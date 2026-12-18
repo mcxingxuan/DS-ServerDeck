@@ -4,7 +4,7 @@
 
 A native desktop Minecraft server manager built with Qt 6, shipped as a single portable executable. Instances live in the left sidebar; the right side shows overview, console, plugins and settings. Plugin web panels (BlueMap, Dynmap, Plan, …) open inside the app, and everything can be driven from a QQ bot or a phone browser.
 
-> 版本 / Version **1.1.0** · 许可 / License **MIT**
+> 版本 / Version **1.1.0** · 许可 / License **GPL-3.0**
 
 **手册 / Manuals**：[中文手册 Explanation.md](Explanation.md) · [English manual Explanation.en.md](Explanation.en.md)
 
