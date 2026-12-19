@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__APP_NAME__ · 手机遥控</title>
+<style>
+  :root{
+    --bg:#0d1014; --panel:#151a20; --panel2:#1b222b; --line:#242d38;
+    --text:#e7edf5; --muted:#8b97a6; --green:#4cc38a; --amber:#e5a54b; --red:#e0605e; --blue:#4b9fe5;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,16,20,.92);backdrop-filter:blur(8px);z-index:5}
+  header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.3px}
+  header .sub{font-size:12px;color:var(--muted);margin-left:auto}
+  .list{padding:12px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+  .row{display:flex;align-items:center;gap:10px}
+  .name{font-weight:600;font-size:16px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+  .dot.running{background:var(--green);box-shadow:0 0 0 4px rgba(76,195,138,.14)}
+  .dot.starting,.dot.stopping{background:var(--amber)}
+  .dot.crashed{background:var(--red)}
+  .pill{margin-left:auto;font-size:12px;color:var(--muted)}
+  .meta{color:var(--muted);font-size:12.5px;margin-top:6px;word-break:break-all}
+  .btns{display:flex;gap:8px;margin-top:12px}
+  button{flex:1;appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px;border-radius:10px;font-size:14px;font-weight:500}
+  button:active{transform:scale(.98)}
+  button.primary{background:rgba(76,195,138,.16);border-color:rgba(76,195,138,.45);color:#b9f5d6}
+  button.danger{background:rgba(224,96,94,.14);border-color:rgba(224,96,94,.4);color:#ffc9c8}
+  button.ghost{background:transparent}
+  .console{background:#090c10;border:1px solid var(--line);border-radius:12px;padding:10px;height:44vh;overflow:auto;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#c8d3e0}
+  .console .cmd{color:#8fc7ff}
+  .inputbar{display:flex;gap:8px;margin-top:10px}
+  .inputbar input{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:11px 12px;border-radius:10px;font-size:15px;outline:none}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:26px;background:#222c37;border:1px solid var(--line);color:var(--text);padding:9px 14px;border-radius:999px;font-size:13px;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1}
+  .hint{padding:0 16px 18px;color:var(--muted);font-size:12px}
+  .back{background:transparent;border:0;color:var(--blue);font-size:14px;padding:0;flex:0 0 auto}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">__APP_NAME__</h1>
+  <span class="sub" id="net">连接中…</span>
+</header>
+
+<main id="home" class="list"></main>
+
+<section id="detail" class="list hidden">
+  <div class="card">
+    <div class="row">
+      <button class="back" id="back">‹ 返回</button>
+      <div class="name" id="d-name" style="margin-left:6px">实例</div>
+      <span class="pill" id="d-status"></span>
+    </div>
+    <div class="meta" id="d-meta"></div>
+    <div class="btns">
+      <button class="primary" id="b-start">启动</button>
+      <button id="b-restart">重启</button>
+      <button class="danger" id="b-stop">停止</button>
+    </div>
+  </div>
+  <div class="console" id="console"></div>
+  <div class="inputbar">
+    <input id="cmd" placeholder="输入控制台指令，如 say 你好" autocomplete="off">
+    <button class="ghost" id="b-send" style="flex:0 0 68px">发送</button>
+  </div>
+</section>
+
+<div class="hint" id="hint">同一局域网内访问；令牌已保存在本机浏览器。</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('token')) localStorage.setItem('mcsd_token', qs.get('token'));
+  let token = localStorage.getItem('mcsd_token') || '';
+  let current = null, logSeq = 0, timer = null, busy = false;
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+  function toast(msg){
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(el._t); el._t = setTimeout(()=>el.classList.remove('show'), 1800);
+  }
+  async function api(path, opts={}){
+    const res = await fetch(path, {
+      ...opts,
+      headers: {'X-Token': token, 'Content-Type': 'application/json', ...(opts.headers||{})}
+    });
+    if (res.status === 401){ $('net').textContent = '令牌无效'; throw new Error('未授权'); }
+    return res.json();
+  }
+  function statusText(s){ return {running:'运行中',starting:'启动中',stopping:'停止中',stopped:'已停止',crashed:'已崩溃'}[s] || s; }
+
+  async function loadHome(){
+    try{
+      const data = await api('/api/snapshot');
+      $('net').textContent = `${data.instances.length} 个实例`;
+      $('home').innerHTML = data.instances.map(it => `
+        <div class="card" onclick="window.__open('${it.id}')">
+          <div class="row">
+            <span class="dot ${it.status}"></span>
+            <span class="name">${esc(it.name)}</span>
+            <span class="pill">${statusText(it.status)}</span>
+          </div>
+          <div class="meta">${it.player_count || 0} 人在线 · 内存 ${it.memory_mb || 0} MB / ${it.memory_limit_mb} MB</div>
+          <div class="meta">${esc(it.path)}</div>
+        </div>`).join('') || '<div class="card">还没有实例，请先在桌面端添加。</div>';
+    }catch(e){ $('net').textContent = '连接失败'; }
+  }
+
+  window.__open = async (id) => {
+    current = id; logSeq = 0; $('console').textContent = '';
+    $('home').classList.add('hidden'); $('detail').classList.remove('hidden'); $('hint').classList.add('hidden');
+    await refreshDetail(true);
+    clearInterval(timer); timer = setInterval(()=>refreshDetail(false), 2000);
+  };
+  $('back').onclick = () => { clearInterval(timer); current = null; $('detail').classList.add('hidden'); $('home').classList.remove('hidden'); $('hint').classList.remove('hidden'); loadHome(); };
+
+  async function refreshDetail(first){
+    if (!current) return;
+    try{
+      const data = await api('/api/snapshot');
+      const it = data.instances.find(x => x.id === current);
+      if (!it) return;
+      $('d-name').textContent = it.name;
+      $('d-status').textContent = statusText(it.status);
+      $('d-meta').textContent = `${it.player_count} 人在线 · 内存 ${it.memory_mb} / ${it.memory_limit_mb} MB` + (it.tps ? ` · TPS ${it.tps}` : '');
+      if (first && it.log_tail) appendLines(it.log_tail.map(l=>({line:l,seq:0})), true);
+      const logs = await api(`/api/instances/${current}/logs?since=${logSeq}&limit=300`);
+      appendLines(logs.lines);
+      logSeq = logs.next || logSeq;
+    }catch(e){}
+  }
+  function appendLines(lines, reset=false){
+    const box = $('console');
+    if (reset) box.textContent = '';
+    if (!lines || !lines.length) return;
+    for (const item of lines){
+      const div = document.createElement('div');
+      const text = item.line || '';
+      div.textContent = text;
+      if (text.startsWith('[控制台]')) div.className = 'cmd';
+      box.appendChild(div);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function action(kind){
+    if (!current || busy) return;
+    busy = true;
+    try{
+      const r = await api(`/api/instances/${current}/action`, {method:'POST', body: JSON.stringify({action: kind})});
+      toast(r.message || '已执行');
+    }catch(e){ toast('操作失败'); }
+    busy = false;
+    setTimeout(()=>refreshDetail(false), 700);
+  }
+  $('b-start').onclick = ()=>action('start');
+  $('b-stop').onclick = ()=>action('stop');
+  $('b-restart').onclick = ()=>action('restart');
+
+  async function sendCmd(){
+    const val = $('cmd').value.trim();
+    if (!val || !current) return;
+    $('cmd').value = '';
+    try{
+      const r = await api(`/api/instances/${current}/command`, {method:'POST', body: JSON.stringify({command: val})});
+      if (!r.ok) toast(r.message);
+    }catch(e){ toast('发送失败'); }
+    setTimeout(()=>refreshDetail(false), 400);
+  }
+  $('b-send').onclick = sendCmd;
+  $('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') sendCmd(); });
+
+  loadHome();
+  setInterval(()=>{ if (!current) loadHome(); }, 4000);
+})();
+</script>
+</body>
+</html>
